@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Deck.gl 3D Geospatial Map</title>
+  <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
+  
+  <!-- MapLibre for base map layers -->
+  <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+  
+  <!-- Deck.gl for ultra high-performance 3D WebGL visualizations -->
+  <script src="https://unpkg.com/deck.gl@latest/dist.min.js"></script>
+  
+  <!-- PapaParse for streamlined CSV parsing -->
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+  
+  <!-- Shp.js for client-side Zip Shapefile parsing into GeoJSON -->
+  <script src="https://unpkg.com/shpjs@4.0.2/dist/shp.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #0b0b0d;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    #map-container {
+      width: 100vw;
+      height: 100vh;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+    #tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(18, 18, 22, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-family: inherit;
+      z-index: 1000;
+      display: none;
+      max-width: 250px;
+      word-wrap: break-word;
+      transition: opacity 0.15s ease-out;
+    }
+    .tooltip-title {
+      font-weight: 700;
+      margin-bottom: 5px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 3px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #3b82f6;
+    }
+    .tooltip-row {
+      display: flex;
+      justify-content: space-between;
+      margin: 3px 0;
+      gap: 12px;
+    }
+    .tooltip-key {
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 11px;
+    }
+    .tooltip-val {
+      font-weight: 500;
+      font-size: 11px;
+      text-align: right;
+    }
+    /* Simple dynamic glassmorphic loader inside webview */
+    #loading-indicator {
+      position: absolute;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(18, 18, 24, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #ffffff;
+      padding: 10px 20px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+      z-index: 999;
+      display: none;
+      align-items: center;
+      gap: 10px;
+    }
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* APPLE-INSPIRED GLASSMORPHIC CONTROL PANEL */
+    #web-control-panel {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      width: 320px;
+      max-height: calc(100vh - 40px);
+      background: rgba(10, 10, 12, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 20px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      color: #ffffff;
+      z-index: 990;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    
+    #web-control-panel.collapsed {
+      width: 170px;
+      max-height: 50px;
+      border-radius: 25px;
+      overflow: hidden;
+    }
+    
+    .panel-header {
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      cursor: pointer;
+      user-select: none;
+      height: 50px;
+      box-sizing: border-box;
+    }
+    
+    .panel-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    
+    .panel-dot {
+      width: 8px;
+      height: 8px;
+      background-color: #30d158;
+      border-radius: 50%;
+      box-shadow: 0 0 8px #30d158;
+      display: inline-block;
+    }
+    
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      margin: 0;
+      color: rgba(255, 255, 255, 0.9);
+    }
+    
+    .minimize-btn {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.6);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s, color 0.2s;
+    }
+    
+    .minimize-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+    }
+    
+    .panel-body {
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-sizing: border-box;
+      max-height: calc(100vh - 90px);
+    }
+    
+    #web-control-panel.collapsed .panel-body {
+      display: none;
+    }
+    
+    .panel-tabs {
+      display: flex;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 3px;
+      border-radius: 10px;
+      gap: 2px;
+    }
+    
+    .tab-btn {
+      flex: 1;
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 4px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      text-align: center;
+    }
+    
+    .tab-btn.active {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+    
+    .tab-content {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+    
+    .tab-content.active {
+      display: flex;
+    }
+    
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: rgba(255, 255, 255, 0.4);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    
+    /* Layer Switch styles */
+    .layer-row {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      padding: 12px;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    
+    .layer-switch {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      user-select: none;
+    }
+    
+    .layer-switch input {
+      display: none;
+    }
+    
+    .layer-label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    
+    .color-indicator {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    
+    /* Custom Toggle Switch Pill */
+    .switch-pill {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 10px;
+      transition: background 0.2s;
+    }
+    
+    .switch-pill::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      background: #ffffff;
+      border-radius: 50%;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+    }
+    
+    input:checked + .switch-pill {
+      background: #30d158;
+    }
+    
+    input:checked + .switch-pill::after {
+      transform: translateX(16px);
+    }
+    
+    .multi-group {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      padding-top: 8px;
+    }
+    
+    .slider-label {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.5);
+    }
+    
+    .web-slider {
+      -webkit-appearance: none;
+      -appearance: none;
+      flex: 1;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 2px;
+      outline: none;
+      transition: background 0.2s;
+    }
+    
+    .web-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #007aff;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+      transition: transform 0.1s;
+    }
+    
+    .web-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+    
+    /* Chrono panel */
+    .chrono-status-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 12px 16px;
+      text-align: center;
+    }
+    
+    .chrono-lbl {
+      font-size: 10px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.5);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .chrono-val {
+      font-size: 26px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-top: 4px;
+      font-family: Menlo, Monaco, Consolas, monospace;
+    }
+    
+    /* Preset grid buttons */
+    .grid-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    
+    .preset-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: white;
+      border-radius: 10px;
+      padding: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    
+    .preset-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    
+    /* Theme choices buttons */
+    .base-map-options {
+      display: flex;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 4px;
+      border-radius: 10px;
+    }
+    
+    .theme-opt {
+      flex: 1;
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.6);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 6px 2px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    
+    .theme-opt.active {
+      background: #007aff;
+      color: white;
+      box-shadow: 0 2px 6px rgba(0, 122, 255, 0.4);
+    }
+    
+    /* Actions button container/buttons */
+    .action-btn {
+      width: 100%;
+      background: #007aff;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      transition: all 0.2s;
+      box-shadow: 0 4px 12px rgba(0, 122, 255, 0.2);
+    }
+    
+    .action-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 16px rgba(0, 122, 255, 0.3);
+    }
+    
+    .action-btn.secondary {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: none;
+      margin-top: 8px;
+    }
+    
+    .action-btn.secondary:hover {
+      background: rgba(255, 255, 255, 0.15);
+      box-shadow: none;
+    }
+    
+    .export-actions {
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .export-tip {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.45);
+      line-height: 1.4;
+      margin: 0;
+    }
+    
+    /* Embedded mode overrides to enforce absolute native Android feel */
+    .embed-android #web-control-panel {
+      display: none !important;
+    }
+    
+    /* Quick responsive details for portrait layout mobile */
+    @media (max-width: 600px) {
+      #web-control-panel {
+        top: auto;
+        right: 12px;
+        bottom: 12px;
+        left: 12px;
+        width: calc(100% - 24px);
+        max-height: 50vh;
+      }
+      #web-control-panel.collapsed {
+        width: 150px;
+        max-height: 44px;
+        left: auto;
+        right: 12px;
+        bottom: 12px;
+        top: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="map-container"></div>
+  <div id="tooltip"></div>
+  <div id="loading-indicator">
+    <div class="spinner"></div>
+    <span id="loading-text">Loading dataset...</span>
+  </div>
+
+  <!-- APPLE-INSPIRED GLASSMORPHIC CONTROL PANEL -->
+  <div id="web-control-panel">
+    <!-- Header with minimized icon trigger -->
+    <div class="panel-header" onclick="toggleWebPanelCollapse()">
+      <div class="panel-title-group">
+        <span class="panel-dot"></span>
+        <h1 class="panel-title">Filtre Temporel</h1>
+      </div>
+      <button class="minimize-btn">
+        <svg id="web-panel-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M18 15l-6-6-6 6"/>
+        </svg>
+      </button>
+    </div>
+    
+    <!-- Control Panel Interior body -->
+    <div class="panel-body">
+      <!-- High contrast tab pilling selector -->
+      <div class="panel-tabs">
+        <button class="tab-btn active" id="btn-tab-layers" onclick="switchWebTab('tab-layers')">Couches</button>
+        <button class="tab-btn" id="btn-tab-chrono" onclick="switchWebTab('tab-chrono')">Chrono</button>
+        <button class="tab-btn" id="btn-tab-camera" onclick="switchWebTab('tab-camera')">Caméra</button>
+        <button class="tab-btn" id="btn-tab-export" onclick="switchWebTab('tab-export')">Export</button>
+      </div>
+      
+      <!-- Panel Tab Item: COUCHES -->
+      <div id="tab-layers" class="tab-content active">
+        <div class="section-title">Couches spatiales</div>
+        
+        <!-- NYC Arcs Layer Row -->
+        <div class="layer-row">
+          <label class="layer-switch" onclick="event.stopPropagation()">
+            <span class="layer-label">
+              <span class="color-indicator" style="background-color: #3b82f6;"></span>
+              NYC Taxi 3D Arcs
+            </span>
+            <input type="checkbox" id="chk-demo_arcs" onchange="toggleMapLayer('demo_arcs', this.checked)">
+            <div class="switch-pill"></div>
+          </label>
+          <div class="multi-group">
+            <span class="slider-label">Multiplicateur Hauteur</span>
+            <input type="range" min="0.1" max="5.0" step="0.1" value="1.0" class="web-slider" oninput="setLayerHeightScale('demo_arcs', this.value)">
+          </div>
+        </div>
+
+        <!-- NYC Hexagons Layer Row -->
+        <div class="layer-row">
+          <label class="layer-switch" onclick="event.stopPropagation()">
+            <span class="layer-label">
+              <span class="color-indicator" style="background-color: #f97316;"></span>
+              NYC Taxi 3D Hexagones
+            </span>
+            <input type="checkbox" id="chk-demo_hexagons" onchange="toggleMapLayer('demo_hexagons', this.checked)">
+            <div class="switch-pill"></div>
+          </label>
+          <div class="multi-group">
+            <span class="slider-label">Multiplicateur Hauteur</span>
+            <input type="range" min="0.1" max="5.0" step="0.1" value="1.0" class="web-slider" oninput="setLayerHeightScale('demo_hexagons', this.value)">
+          </div>
+        </div>
+
+        <!-- Earthquakes Hotspots Row -->
+        <div class="layer-row">
+          <label class="layer-switch" onclick="event.stopPropagation()">
+            <span class="layer-label">
+              <span class="color-indicator" style="background-color: #ef4444;"></span>
+              Earthquakes (Séismes)
+            </span>
+            <input type="checkbox" id="chk-demo_earthquakes" onchange="toggleMapLayer('demo_earthquakes', this.checked)">
+            <div class="switch-pill"></div>
+          </label>
+          <div class="multi-group">
+            <span class="slider-label">Multiplicateur Hauteur</span>
+            <input type="range" min="0.1" max="5.0" step="0.1" value="1.0" class="web-slider" oninput="setLayerHeightScale('demo_earthquakes', this.value)">
+          </div>
+        </div>
+
+        <!-- Dynamic imported data placeholder row -->
+        <div class="layer-row" id="web-row-imported" style="display: none;">
+          <label class="layer-switch" onclick="event.stopPropagation()">
+            <span class="layer-label">
+              <span class="color-indicator" style="background-color: #a855f7;"></span>
+              Données Importées
+            </span>
+            <input type="checkbox" id="chk-imported" checked onchange="toggleMapLayer('imported', this.checked)">
+            <div class="switch-pill"></div>
+          </label>
+          <div class="multi-group">
+            <span class="slider-label">Multiplicateur Hauteur</span>
+            <input type="range" min="0.1" max="5.5" step="0.1" value="2.5" class="web-slider" oninput="setLayerHeightScale('imported', this.value)">
+          </div>
+        </div>
+      </div>
+      
+      <!-- Panel Tab Item: CHRONO -->
+      <div id="tab-chrono" class="tab-content">
+        <div class="section-title">Contrôle Temporel</div>
+        <div class="chrono-status-card">
+          <div id="web-timeline-label" class="chrono-lbl">Heure de la journée (Simulé)</div>
+          <div id="web-timeline-value" class="chrono-val">12:00</div>
+        </div>
+        
+        <div style="margin-top: 6px;">
+          <input type="range" id="web-timeline-range" min="0" max="100" value="50" class="web-slider" style="width: 100%; display: block;" oninput="webTimelineSliderInput(this.value)">
+        </div>
+        
+        <button class="action-btn" id="web-btn-animate" onclick="toggleWebAnimation()" style="background-color: #30d158; box-shadow: 0 4px 12px rgba(48, 209, 88, 0.35); border: none;">
+          Démarrer Animation
+        </button>
+      </div>
+      
+      <!-- Panel Tab Item: CAMERA -->
+      <div id="tab-camera" class="tab-content">
+        <div class="section-title">Angles de projection</div>
+        <div class="grid-buttons">
+          <button class="preset-btn" onclick="adjustCameraAngles(45, 15)">Rendu 3D Relief</button>
+          <button class="preset-btn" onclick="adjustCameraAngles(0, 0)">Rendu 2D Ortho</button>
+        </div>
+        
+        <div class="section-title" style="margin-top: 10px;">Thématique de Base</div>
+        <div class="base-map-options">
+          <button class="theme-opt active" id="btn-theme-dark" onclick="switchWebTheme('dark')">Foncé Apple</button>
+          <button class="theme-opt" id="btn-theme-positron" onclick="switchWebTheme('positron')">Épuré Blanc</button>
+          <button class="theme-opt" id="btn-theme-voyager" onclick="switchWebTheme('voyager')">Voyager Sat</button>
+        </div>
+      </div>
+      
+      <!-- Panel Tab Item: EXPORT -->
+      <div id="tab-export" class="tab-content">
+        <div class="section-title">Captation & Packaging</div>
+        <p class="export-tip">Enregistrez les animations spatiotemporelles ou sauvegardez de grands rapports pdf de vos données.</p>
+        
+        <div class="export-actions" style="margin-top: 10px;">
+          <button class="action-btn" onclick="triggerWebScreenshot()">
+            Exporter Image + PDF
+          </button>
+          
+          <button id="web-vid-rec-btn" class="action-btn secondary" onclick="toggleWebVideoRecording()" style="display: flex; align-items: center; justify-content: center; gap: 8px;">
+            <span id="rec-dot" style="width: 8px; height: 8px; background-color: #ff453a; border-radius: 50%; display: none;"></span>
+            <span id="rec-btn-text">Enregistrer Vidéo (WebM)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const INITIAL_VIEW_STATE = {
+      longitude: -74.006,
+      latitude: 40.7128,
+      zoom: 11,
+      pitch: 45,
+      bearing: 15,
+      maxZoom: 20,
+      minZoom: 1
+    };
+
+    // Keep track of loaded datasets and user layer configurations
+    const mapLayers = {
+      demo_arcs: { id: 'demo_arcs', name: 'NYC Taxi 3D Arcs', visible: false, color: [59, 130, 246], heightMultiplier: 1.0, count: 0, data: null, type: 'arc' },
+      demo_hexagons: { id: 'demo_hexagons', name: 'NYC Taxi 3D Hexagons', visible: false, color: [249, 115, 22], heightMultiplier: 1.0, count: 0, data: null, type: 'hex' },
+      demo_earthquakes: { id: 'demo_earthquakes', name: 'World Earthquakes', visible: false, color: [239, 68, 68], heightMultiplier: 1.0, count: 0, data: null, type: 'hex' },
+      imported: { id: 'imported', name: 'Imported Dataset', visible: true, color: [168, 85, 247], heightMultiplier: 2.5, count: 0, data: null, type: 'auto' }
+    };
+
+    let deckInstance = null;
+    let baseMap = null;
+    const tooltip = document.getElementById('tooltip');
+    const loader = document.getElementById('loading-indicator');
+    const loaderText = document.getElementById('loading-text');
+
+    function showLoader(text) {
+      loaderText.innerText = text;
+      loader.style.display = 'flex';
+    }
+
+    function hideLoader() {
+      loader.style.display = 'none';
+    }
+
+    // Report status back to Android Kotlin via native interface
+    function notifyAndroidStatus(status, details = '') {
+      console.log(`[MAP_STATUS] ${status}: ${details}`);
+      if (window.AndroidBridge && window.AndroidBridge.postStatus) {
+        window.AndroidBridge.postStatus(status, details);
+      }
+    }
+
+    function notifyAndroidLayers() {
+      if (window.AndroidBridge && window.AndroidBridge.updateLayerDetails) {
+        const payload = Object.keys(mapLayers).map(key => ({
+          id: mapLayers[key].id,
+          name: mapLayers[key].name,
+          visible: mapLayers[key].visible,
+          colorHex: rgbToHex(mapLayers[key].color),
+          heightMultiplier: mapLayers[key].heightMultiplier,
+          count: mapLayers[key].count,
+          type: mapLayers[key].type
+        }));
+        window.AndroidBridge.updateLayerDetails(JSON.stringify(payload));
+      }
+    }
+
+    // Convert deck RGB array to hex string
+    function rgbToHex(rgb) {
+      return '#' + rgb.map(x => {
+        const hex = x.toString(16);
+        return hex.length === 1 ? '0' + hex : hex;
+      }).join('');
+    }
+
+    function hexToRgb(hex) {
+      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      return result ? [
+        parseInt(result[1], 16),
+        parseInt(result[2], 16),
+        parseInt(result[3], 16)
+      ] : [128, 128, 128];
+    }
+
+    // Dynamic color scale creator for 3D hexagon metrics
+    const HEAT_COLORS = [
+      [1, 152, 189],
+      [73, 227, 206],
+      [216, 254, 181],
+      [254, 237, 177],
+      [254, 173, 84],
+      [209, 55, 78]
+    ];
+
+    // Initialize the combined Deck.GL & MapLibre layers
+    function initMap() {
+      try {
+        baseMap = new maplibregl.Map({
+          container: 'map-container',
+          style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+          interactive: false, // Deck.gl will control the camera
+          center: [INITIAL_VIEW_STATE.longitude, INITIAL_VIEW_STATE.latitude],
+          zoom: INITIAL_VIEW_STATE.zoom,
+          pitch: INITIAL_VIEW_STATE.pitch,
+          bearing: INITIAL_VIEW_STATE.bearing,
+          preserveDrawingBuffer: true
+        });
+
+        deckInstance = new deck.DeckGL({
+          canvas: null, // deck creates canvas inside container
+          container: 'map-container',
+          initialViewState: INITIAL_VIEW_STATE,
+          controller: true,
+          glOptions: {
+            preserveDrawingBuffer: true
+          },
+          onViewStateChange: ({viewState}) => {
+            baseMap.jumpTo({
+              center: [viewState.longitude, viewState.latitude],
+              zoom: viewState.zoom,
+              bearing: viewState.bearing,
+              pitch: viewState.pitch
+            });
+            
+            // Notify current camera coords
+            if (window.AndroidBridge && window.AndroidBridge.onCameraChanged) {
+              window.AndroidBridge.onCameraChanged(viewState.longitude, viewState.latitude, viewState.zoom);
+            }
+          },
+          getTooltip: (info) => renderTooltip(info),
+          layers: []
+        });
+
+        notifyAndroidStatus('INITIALIZED', 'Deck.gl container rendered successfully.');
+        
+        // Trigger default dataset setup inside deck.gl
+        setupDefaultData();
+        updateDeckLayers();
+      } catch (err) {
+        notifyAndroidStatus('ERROR', `Initialization error: ${err.message}`);
+      }
+    }
+
+    // --- SPATIOTEMPORAL TIMELINE FILTER ENGINE ---
+    let timelineProgress = 50.0; // range [0, 100]
+    let isTemporalAnimating = false;
+    let animationIntervalId = null;
+
+    function getTimelineInfo() {
+      if (mapLayers.demo_earthquakes.visible) {
+        const startYr = 2000;
+        const endYr = 2026;
+        const yr = startYr + (timelineProgress / 100) * (endYr - startYr);
+        return {
+          label: "Année d'enregistrement (Séisme)",
+          valueStr: Math.floor(yr).toString() + " AC",
+          filterVal: yr,
+          type: 'earthquake'
+        };
+      } else {
+        const hourFloat = (timelineProgress / 100) * 24;
+        const hrs = Math.floor(hourFloat);
+        const mins = Math.floor((hourFloat - hrs) * 60);
+        const padH = hrs.toString().padStart(2, '0');
+        const padM = mins.toString().padStart(2, '0');
+        return {
+          label: "Heure de la journée (Simulé)",
+          valueStr: `${padH}:${padM}`,
+          filterVal: hourFloat,
+          type: 'taxi'
+        };
+      }
+    }
+
+    function onTimelineProgressChanged() {
+      const info = getTimelineInfo();
+      if (window.AndroidBridge && window.AndroidBridge.onTimelineChanged) {
+        window.AndroidBridge.onTimelineChanged(timelineProgress, info.label, info.valueStr);
+      }
+      
+      // Keep HTML control panel in absolute sync
+      try {
+        const slider = document.getElementById('web-timeline-range');
+        const lbl = document.getElementById('web-timeline-label');
+        const valElem = document.getElementById('web-timeline-value');
+        if (slider) slider.value = timelineProgress;
+        if (lbl) lbl.innerText = info.label;
+        if (valElem) valElem.innerText = info.valueStr;
+      } catch (err) {
+        console.warn("UI Sync error: ", err);
+      }
+
+      updateDeckLayers();
+    }
+
+    function setMapTimelineProgress(progress) {
+      timelineProgress = progress;
+      onTimelineProgressChanged();
+    }
+
+    function toggleMapAnimation(isPlaying) {
+      isTemporalAnimating = isPlaying;
+      if (animationIntervalId) {
+        clearInterval(animationIntervalId);
+        animationIntervalId = null;
+      }
+      if (isTemporalAnimating) {
+        animationIntervalId = setInterval(() => {
+          timelineProgress += 1.5;
+          if (timelineProgress > 100) {
+            timelineProgress = 0;
+          }
+          onTimelineProgressChanged();
+        }, 100);
+      }
+      
+      // Keep play/pause button state synchronized in the HTML Control panel
+      try {
+        const btn = document.getElementById('web-btn-animate');
+        if (btn) {
+          if (isTemporalAnimating) {
+            btn.innerText = "Arrêter l'animation";
+            btn.style.backgroundColor = "#ff453a";
+            btn.style.boxShadow = "0 4px 12px rgba(255, 69, 58, 0.35)";
+          } else {
+            btn.innerText = "Démarrer l'animation";
+            btn.style.backgroundColor = "#30d158";
+            btn.style.boxShadow = "0 4px 12px rgba(48, 209, 88, 0.35)";
+          }
+        }
+      } catch (err) {
+        console.warn("UI Sync error 2: ", err);
+      }
+    }
+
+    // Capture screenshot of combined canvases
+    function triggerScreenshot() {
+      if (!deckInstance) return;
+      try {
+        const dataUrl = deckInstance.canvas.toDataURL("image/png");
+        
+        // Handle web browsers direct download automatically
+        if (!window.AndroidBridge) {
+          const a = document.createElement('a');
+          a.style.display = 'none';
+          a.href = dataUrl;
+          a.download = `deckgl_snapshot_${Date.now()}.png`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }
+
+        if (window.AndroidBridge && window.AndroidBridge.onScreenshotCaptured) {
+          window.AndroidBridge.onScreenshotCaptured(dataUrl);
+        }
+      } catch (err) {
+        notifyAndroidStatus('ERROR', `Screencap failed: ${err.message}`);
+      }
+    }
+
+    // Video Recording using MediaStream
+    let mediaRecorder = null;
+    let recordedChunks = [];
+
+    function startVideoRecording() {
+      recordedChunks = [];
+      const canvas = deckInstance.canvas;
+      const stream = canvas.captureStream(25);
+      
+      let options = { mimeType: 'video/webm; codecs=vp9' };
+      if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+        options = { mimeType: 'video/webm' };
+      }
+
+      try {
+        mediaRecorder = new MediaRecorder(stream, options);
+      } catch (e) {
+        mediaRecorder = new MediaRecorder(stream);
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunks.push(e.data);
+        }
+      };
+
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        
+        // Handle standalone WebApp browsers direct download automatically
+        if (!window.AndroidBridge) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.style.display = 'none';
+          a.href = url;
+          a.download = `deckgl_simulation_export_${Date.now()}.webm`;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+          }, 100);
+        }
+
+        const reader = new FileReader();
+        reader.readAsDataURL(blob);
+        reader.onloadend = () => {
+          const rawBase64 = reader.result.split(',')[1];
+          if (window.AndroidBridge && window.AndroidBridge.onVideoCaptured) {
+            window.AndroidBridge.onVideoCaptured(rawBase64);
+          }
+        };
+      };
+
+      mediaRecorder.start();
+      notifyAndroidStatus('SUCCESS', 'Recording geospatial sequence canvas...');
+    }
+
+    function stopVideoRecording() {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+    }
+
+    // Hardcoded static dataset samples
+    function setupDefaultData() {
+      try {
+        // Generating NYC Ride Arcs
+        const nycPoints = [];
+        const baseLon = -74.0060, baseLat = 40.7128;
+        for (let i = 0; i < 400; i++) {
+          const startValLon = baseLon + (Math.random() - 0.5) * 0.15;
+          const startValLat = baseLat + (Math.random() - 0.5) * 0.12;
+          const endValLon = baseLon + (Math.random() - 0.5) * 0.18;
+          const endValLat = baseLat + (Math.random() - 0.5) * 0.15;
+          nycPoints.push({
+            start: [startValLon, startValLat],
+            end: [endValLon, endValLat],
+            weight: Math.random() * 10,
+            timestamp: Math.random() * 24, // simulated hours
+            type: 'yellow_cab'
+          });
+        }
+        mapLayers.demo_arcs.data = nycPoints;
+        mapLayers.demo_arcs.count = nycPoints.length;
+
+        // Hexagon aggregate points in standard grid
+        const hexPoints = [];
+        for (let i = 0; i < 800; i++) {
+          hexPoints.push({
+            position: [
+              baseLon + (Math.random() - 0.5) * 0.1,
+              baseLat + (Math.random() - 0.5) * 0.08
+            ],
+            timestamp: Math.random() * 24, // simulated hours
+            intensity: Math.random() * 50
+          });
+        }
+        mapLayers.demo_hexagons.data = hexPoints;
+        mapLayers.demo_hexagons.count = hexPoints.length;
+
+        // Earthquake Hexagons
+        const earthPoints = [];
+        for (let i = 0; i < 1500; i++) {
+          const rAngle = Math.random() * Math.PI * 2;
+          const rDistance = Math.pow(Math.random(), 1.5) * 15; // wide clusters
+          earthPoints.push({
+            position: [
+              138.2529 + Math.cos(rAngle) * rDistance, // Centered near Japan, ring of fire
+              36.2048 + Math.sin(rAngle) * rDistance
+            ],
+            timestamp: 2000 + Math.random() * 26, // Years 2000-2026
+            magnitude: Math.random() * 9.0
+          });
+        }
+        mapLayers.demo_earthquakes.data = earthPoints;
+        mapLayers.demo_earthquakes.count = earthPoints.length;
+        
+        notifyAndroidLayers();
+      } catch (e) {
+        console.error("Could not construct demo data: ", e);
+      }
+    }
+
+    // Function to compile active deck configurations
+    function updateDeckLayers() {
+      if (!deckInstance) return;
+
+      const layers = [];
+      const info = getTimelineInfo();
+
+      // 1. NYC Arcs Layer
+      if (mapLayers.demo_arcs.visible && mapLayers.demo_arcs.data) {
+        // Filter daily taxi trips in progressive timeframe
+        const filteredData = mapLayers.demo_arcs.data.filter(d => {
+          if (info.type === 'taxi') {
+            return d.timestamp <= info.filterVal && d.timestamp >= info.filterVal - 3.5;
+          }
+          return true;
+        });
+
+        layers.push(new deck.ArcLayer({
+          id: 'demo-arcs-layer',
+          data: filteredData,
+          getSourcePosition: d => d.start,
+          getTargetPosition: d => d.end,
+          getSourceColor: mapLayers.demo_arcs.color,
+          getTargetColor: [239, 68, 68], // Dynamic fadeout to deep orange-red
+          getWidth: d => d.weight * mapLayers.demo_arcs.heightMultiplier,
+          pickable: true
+        }));
+      }
+
+      // 2. NYC Hexagons Layer
+      if (mapLayers.demo_hexagons.visible && mapLayers.demo_hexagons.data) {
+        // Filter hexagons
+        const filteredData = mapLayers.demo_hexagons.data.filter(d => {
+          if (info.type === 'taxi') {
+            return d.timestamp <= info.filterVal && d.timestamp >= info.filterVal - 4.5;
+          }
+          return true;
+        });
+
+        layers.push(new deck.HexagonLayer({
+          id: 'demo-hex-layer',
+          data: filteredData,
+          getPosition: d => d.position,
+          radius: 220,
+          elevationScale: 15 * mapLayers.demo_hexagons.heightMultiplier,
+          elevationRange: [0, 500],
+          extruded: true,
+          pickable: true,
+          colorRange: HEAT_COLORS,
+          coverage: 0.88
+        }));
+      }
+
+      // 3. World Earthquakes Layer
+      if (mapLayers.demo_earthquakes.visible && mapLayers.demo_earthquakes.data) {
+        // Filter earthquakes in selected period
+        const filteredData = mapLayers.demo_earthquakes.data.filter(d => {
+          if (info.type === 'earthquake') {
+            return d.timestamp <= info.filterVal && d.timestamp >= info.filterVal - 6.0;
+          }
+          return true;
+        });
+
+        layers.push(new deck.HexagonLayer({
+          id: 'demo-earthquakes-layer',
+          data: filteredData,
+          getPosition: d => d.position,
+          radius: 12000,
+          elevationScale: 80 * mapLayers.demo_earthquakes.heightMultiplier,
+          elevationRange: [0, 8000],
+          extruded: true,
+          pickable: true,
+          colorRange: [
+            [253, 244, 245],
+            [251, 207, 219],
+            [244, 143, 177],
+            [240, 98, 146],
+            [233, 30, 99],
+            [136, 14, 79]
+          ],
+          coverage: 0.9
+        }));
+      }
+
+      // 4. Imported GeoJSON or CSV points layer
+      if (mapLayers.imported.visible && mapLayers.imported.data) {
+        const imp = mapLayers.imported;
+        if (imp.type === 'geojson') {
+          layers.push(new deck.GeoJsonLayer({
+            id: 'imported-geojson-layer',
+            data: imp.data,
+            pickable: true,
+            stroked: true,
+            filled: true,
+            extruded: true,
+            getElevation: d => {
+              if (d.properties && typeof d.properties.height === 'number') {
+                return d.properties.height * imp.heightMultiplier;
+              }
+              if (d.properties && typeof d.properties.population === 'number') {
+                return (d.properties.population / 100) * imp.heightMultiplier;
+              }
+              return 200 * imp.heightMultiplier;
+            },
+            getFillColor: [...imp.color, 160],
+            getLineColor: [255, 255, 255, 200],
+            getLineWidth: 2,
+            lineWidthMinPixels: 1,
+            pointRadiusMinPixels: 4,
+            getPointRadius: 20
+          }));
+        } else if (imp.type === 'scatterplot') {
+          layers.push(new deck.ScatterplotLayer({
+            id: 'imported-csv-scatterplot',
+            data: imp.data,
+            getPosition: d => d.position,
+            getFillColor: [...imp.color, 210],
+            getRadius: d => (d.radius || 15) * imp.heightMultiplier,
+            radiusMinPixels: 3,
+            radiusMaxPixels: 60,
+            pickable: true
+          }));
+        } else if (imp.type === 'hex') {
+          layers.push(new deck.HexagonLayer({
+            id: 'imported-csv-hex',
+            data: imp.data,
+            getPosition: d => d.position,
+            radius: 350,
+            elevationScale: 20 * imp.heightMultiplier,
+            extruded: true,
+            pickable: true,
+            colorRange: HEAT_COLORS
+          }));
+        }
+      }
+
+      deckInstance.setProps({ layers: layers });
+    }
+
+    // Handles tooltips dynamically with high-quality styling
+    function renderTooltip(info) {
+      const {x, y, object, layer} = info;
+      if (!object) {
+        tooltip.style.display = 'none';
+        return null;
+      }
+
+      tooltip.style.left = `${x + 15}px`;
+      tooltip.style.top = `${y + 15}px`;
+      tooltip.style.display = 'block';
+
+      let html = `<div class="tooltip-title">${layer.id.replace(/-/g, ' ')}</div>`;
+
+      if (layer.id === 'demo-arcs-layer') {
+        html += `
+          <div class="tooltip-row"><span class="tooltip-key">Start Coords</span><span class="tooltip-val">${object.start[0].toFixed(4)}, ${object.start[1].toFixed(4)}</span></div>
+          <div class="tooltip-row"><span class="tooltip-key">End Coords</span><span class="tooltip-val">${object.end[0].toFixed(4)}, ${object.end[1].toFixed(4)}</span></div>
+          <div class="tooltip-row"><span class="tooltip-key">Trip Weight</span><span class="tooltip-val">${object.weight.toFixed(2)}</span></div>
+        `;
+      } else if (layer.id.includes('hex')) {
+        html += `
+          <div class="tooltip-row"><span class="tooltip-key">Points in Grid</span><span class="tooltip-val">${object.points.length} samples</span></div>
+          <div class="tooltip-row"><span class="tooltip-key">Center Lat</span><span class="tooltip-val">${object.position[1].toFixed(4)}</span></div>
+          <div class="tooltip-row"><span class="tooltip-key">Center Lon</span><span class="tooltip-val">${object.position[0].toFixed(4)}</span></div>
+        `;
+      } else if (layer.id === 'imported-geojson-layer') {
+        const props = object.properties || {};
+        html += `<div style="font-weight:bold; font-size:11px; margin-bottom:5px; color:#a855f7;">Attributes:</div>`;
+        let counter = 0;
+        for (const [key, val] of Object.entries(props)) {
+          if (counter++ > 5) {
+            html += `<div class="tooltip-row"><span class="tooltip-key">...</span><span class="tooltip-val">more</span></div>`;
+            break;
+          }
+          const displayVal = typeof val === 'object' ? JSON.stringify(val).substring(0, 20) : val;
+          html += `<div class="tooltip-row"><span class="tooltip-key">${key}</span><span class="tooltip-val">${displayVal}</span></div>`;
+        }
+        if (counter === 0) {
+          html += `<div style="color:rgba(255,255,255,0.4);font-size:10px;">No metadata attributes available.</div>`;
+        }
+      } else if (layer.id === 'imported-csv-scatterplot') {
+        html += `
+          <div class="tooltip-row"><span class="tooltip-key">Lat</span><span class="tooltip-val">${object.position[1].toFixed(5)}</span></div>
+          <div class="tooltip-row"><span class="tooltip-key">Lon</span><span class="tooltip-val">${object.position[0].toFixed(5)}</span></div>
+        `;
+        // include other csv parameters if any
+        let c = 0;
+        for (const [k, v] of Object.entries(object)) {
+          if (k !== 'position' && k !== 'radius' && c++ < 4) {
+            html += `<div class="tooltip-row"><span class="tooltip-key">${k}</span><span class="tooltip-val">${v}</span></div>`;
+          }
+        }
+      }
+
+      tooltip.innerHTML = html;
+    }
+
+    // --- SMART DETECTOR AND RAW LOADER IN JAVASCRIPT ---
+
+    // Load from URL (supports Github or Google Drive conversion too)
+    function importDataFromUrl(url, type) {
+      showLoader("Fetching dataset from server...");
+      notifyAndroidStatus("IMPORTING", `From URL: ${url}`);
+
+      // Auto transform Google Drive web sharing URLs to direct raw links
+      let cleanUrl = url.trim();
+      if (cleanUrl.includes("drive.google.com")) {
+        let driveId = "";
+        const idRegex1 = /\/d\/([a-zA-Z0-9-_]+)/;
+        const idRegex2 = /id=([a-zA-Z0-9-_]+)/;
+        const match1 = cleanUrl.match(idRegex1);
+        const match2 = cleanUrl.match(idRegex2);
+        if (match1) driveId = match1[1];
+        else if (match2) driveId = match2[1];
+
+        if (driveId) {
+          cleanUrl = `https://docs.google.com/uc?export=download&id=${driveId}`;
+          notifyAndroidStatus("LINK_MUTED", `Transformed GDrive to direct: ${cleanUrl}`);
+        }
+      }
+
+      // Check if file is Zip containing Shapefile (.shp / .zip)
+      const isZip = cleanUrl.toLowerCase().endsWith('.zip') || type === 'shp';
+
+      if (isZip) {
+        // Zip file requires array buffer
+        fetch(cleanUrl)
+          .then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}: File not found or cors block`);
+            return res.arrayBuffer();
+          })
+          .then(buffer => parseAndLoadZipShp(buffer))
+          .catch(err => {
+            hideLoader();
+            notifyAndroidStatus("ERROR", `Failed zip: ${err.message}`);
+          });
+      } else {
+        // Simple fetch text or JSON
+        fetch(cleanUrl)
+          .then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to reach file source`);
+            return res.text();
+          })
+          .then(text => processRawString(text, cleanUrl, type))
+          .catch(err => {
+            hideLoader();
+            notifyAndroidStatus("ERROR", `Import failed: ${err.message}`);
+          });
+      }
+    }
+
+    // Process imported string data
+    function processRawString(text, name = "dataset", forcedType = "auto") {
+      try {
+        let parsedData = null;
+        let detectedType = forcedType;
+
+        // Strip leading whitespace
+        const trimmed = text.trim();
+
+        // 1. Check if GeoJSON
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+          try {
+            const json = JSON.parse(trimmed);
+            if (json.type === 'FeatureCollection' || json.type === 'Feature' || json.features) {
+              parsedData = json;
+              detectedType = 'geojson';
+            } else {
+              // Standard coordinates array
+              if (Array.isArray(json)) {
+                parsedData = json.map(item => parseCoordinateItem(item)).filter(Boolean);
+                detectedType = 'scatterplot';
+              }
+            }
+          } catch (e) {
+            // Not JSON
+          }
+        }
+
+        // 2. Parse as CSV if not matched yet
+        if (!parsedData) {
+          const csvParse = Papa.parse(text, { header: true, skipEmptyLines: true });
+          if (csvParse.errors.length > 0 && csvParse.data.length === 0) {
+            throw new Error("Unable to parse file schema as JSON/GeoJSON or CSV.");
+          }
+
+          // Map CSV rows to scatterplot points
+          const points = [];
+          csvParse.data.forEach(row => {
+            const mapped = parseCoordinateItem(row);
+            if (mapped) points.push(mapped);
+          });
+
+          if (points.length > 0) {
+            parsedData = points;
+            // Defaults to scatterplot or hex
+            detectedType = (forcedType === 'hex' || forcedType === 'scatterplot') ? forcedType : 'scatterplot';
+          } else {
+            throw new Error("No geographical variables (latitude/longitude columns) located in CSV.");
+          }
+        }
+
+        if (parsedData) {
+          applyImportedData(parsedData, detectedType, name);
+        } else {
+          throw new Error("Formatting of imported geospatial dataset was unreadable.");
+        }
+      } catch (err) {
+        hideLoader();
+        notifyAndroidStatus("ERROR", `Parsing failed: ${err.message}`);
+      }
+    }
+
+    // Smart CSV / JSON coordinate mapper
+    function parseCoordinateItem(row) {
+      // Find latitude key
+      const latKeys = ['latitude', 'lat', 'y', 'latitude_deg', 'lat_deg', 'coords_lat'];
+      // Find longitude key
+      const lonKeys = ['longitude', 'lon', 'lng', 'x', 'longitude_deg', 'lng_deg', 'coords_lon'];
+
+      let lat = null;
+      let lon = null;
+
+      for (const k of Object.keys(row)) {
+        const lower = k.toLowerCase().trim();
+        if (latKeys.includes(lower)) lat = parseFloat(row[k]);
+        if (lonKeys.includes(lower)) lon = parseFloat(row[k]);
+      }
+
+      if (lat !== null && lon !== null && !isNaN(lat) && !isNaN(lon)) {
+        return {
+          ...row,
+          position: [lon, lat],
+          radius: row.radius ? parseFloat(row.radius) : 15
+        };
+      }
+      return null;
+    }
+
+    // Parse array buffer containing Shapefile .zip via shpjs
+    function parseAndLoadZipShp(arrayBuffer) {
+      try {
+        shp(arrayBuffer).then(geojson => {
+          applyImportedData(geojson, 'geojson', 'Shapefile Archive');
+        }).catch(err => {
+          hideLoader();
+          notifyAndroidStatus("ERROR", `Shapefile extract failed: ${err.message}`);
+        });
+      } catch (e) {
+        hideLoader();
+        notifyAndroidStatus("ERROR", `Shapefile module crash: ${e.message}`);
+      }
+    }
+
+    function applyImportedData(data, type, sourceName) {
+      try {
+        mapLayers.imported.data = data;
+        mapLayers.imported.type = type;
+        mapLayers.imported.name = sourceName.substring(0, 32);
+        mapLayers.imported.visible = true;
+
+        if (type === 'geojson') {
+          // Count features
+          mapLayers.imported.count = data.features ? data.features.length : 1;
+        } else {
+          mapLayers.imported.count = data.length;
+        }
+
+        updateDeckLayers();
+
+        // Dynamically fly to first coordinate
+        flyToDataCenter(data, type);
+
+        hideLoader();
+        notifyAndroidStatus("SUCCESS", `Loaded ${mapLayers.imported.count} entities into ${type} layer.`);
+        notifyAndroidLayers();
+
+        // Show imported dataset row in Web control panel
+        try {
+          const row = document.getElementById('web-row-imported');
+          if (row) row.style.display = 'block';
+          const chk = document.getElementById('chk-imported');
+          if (chk) chk.checked = true;
+        } catch (err) {}
+      } catch (err) {
+        hideLoader();
+        notifyAndroidStatus("ERROR", `Layer assembly failed: ${err.message}`);
+      }
+    }
+
+    // Auto fit coordinates visually in high 3D perspective
+    function flyToDataCenter(data, type) {
+      try {
+        let coords = null;
+        if (type === 'geojson') {
+          let feat = null;
+          if (data.features && data.features.length > 0) {
+            feat = data.features[0];
+          } else if (data.type === 'Feature') {
+            feat = data;
+          }
+
+          if (feat && feat.geometry) {
+            const geom = feat.geometry;
+            if (geom.type === 'Point') {
+              coords = geom.coordinates;
+            } else if (geom.type === 'LineString' || geom.type === 'MultiPoint') {
+              coords = geom.coordinates[0];
+            } else if (geom.type === 'Polygon') {
+              coords = geom.coordinates[0][0];
+            } else if (geom.type === 'MultiPolygon') {
+              coords = geom.coordinates[0][0][0];
+            }
+          }
+        } else if (Array.isArray(data) && data.length > 0) {
+          coords = data[0].position;
+        }
+
+        if (coords && coords[0] && coords[1]) {
+          const newViewState = {
+            ...deckInstance.viewState['view-state'],
+            longitude: coords[0],
+            latitude: coords[1],
+            zoom: 12,
+            transitionDuration: 1800,
+            transitionInterpolator: new deck.FlyToInterpolator()
+          };
+          deckInstance.setProps({ initialViewState: newViewState });
+          baseMap.flyTo({
+            center: [coords[0], coords[1]],
+            zoom: 12,
+            duration: 1800
+          });
+        }
+      } catch (err) {
+        // silent center-adjust fail
+      }
+    }
+
+    // Exposed interface for Kotlin base64 raw data pipeline
+    function injectLocalFile(base64Content, filename, forcedType = 'auto') {
+      try {
+        showLoader(`Processing local file: ${filename}`);
+        const binary = atob(base64Content);
+        
+        // If zip, parse as shapefile buffer
+        if (filename.toLowerCase().endsWith('.zip') || forcedType === 'shp') {
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          parseAndLoadZipShp(bytes.buffer);
+        } else {
+          // Standard text
+          const text = decodeURIComponent(escape(binary));
+          processRawString(text, filename, forcedType);
+        }
+      } catch (err) {
+        hideLoader();
+        notifyAndroidStatus("ERROR", `Injection decode failed: ${err.message}`);
+      }
+    }
+
+    // Toggle layer visibility
+    function toggleMapLayer(layerId, isVisible) {
+      if (mapLayers[layerId]) {
+        mapLayers[layerId].visible = isVisible;
+        updateDeckLayers();
+        notifyAndroidLayers();
+        
+        // Synchronize layers checkbox switches in HTML Panel
+        try {
+          const chk = document.getElementById('chk-' + layerId);
+          if (chk) chk.checked = isVisible;
+          
+          // Also handle showing the imported row if imported dataset is toggled
+          if (layerId === 'imported' && isVisible) {
+            const row = document.getElementById('web-row-imported');
+            if (row) row.style.display = 'block';
+          }
+        } catch (err) {
+          console.warn("UI Sync layer check error: ", err);
+        }
+      }
+    }
+
+    // Modify layer height scale / parameters
+    function setLayerHeightScale(layerId, scale) {
+      if (mapLayers[layerId]) {
+        mapLayers[layerId].heightMultiplier = parseFloat(scale);
+        updateDeckLayers();
+      }
+    }
+
+    // Modify layer color hex
+    function setLayerColorHex(layerId, hexColor) {
+      if (mapLayers[layerId]) {
+        mapLayers[layerId].color = hexToRgb(hexColor);
+        updateDeckLayers();
+        notifyAndroidLayers();
+      }
+    }
+
+    // Update camera angle presets
+    function adjustCameraAngles(pitch, bearing) {
+      if (!deckInstance) return;
+      
+      const vs = deckInstance.viewState['view-state'] || INITIAL_VIEW_STATE;
+      const updated = {
+        ...vs,
+        pitch: parseFloat(pitch),
+        bearing: parseFloat(bearing),
+        transitionDuration: 800,
+        transitionInterpolator: new deck.FlyToInterpolator()
+      };
+      deckInstance.setProps({ initialViewState: updated });
+      baseMap.flyTo({
+        bearing: parseFloat(bearing),
+        pitch: parseFloat(pitch),
+        duration: 800
+      });
+    }
+
+    // Cycle through base map styles to match dark theme preference
+    function setBaseMapStyle(themeName) {
+      if (!baseMap) return;
+      let url = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'; // Dark matter
+      if (themeName === 'voyager') {
+        url = 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
+      } else if (themeName === 'positron') {
+        url = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json'; // Minimal white
+      }
+      baseMap.setStyle(url);
+      
+      // Update HTML theme options styling active class
+      try {
+        document.querySelectorAll('.theme-opt').forEach(opt => opt.classList.remove('active'));
+        const activeOpt = document.getElementById('btn-theme-' + themeName) || document.getElementById('btn-theme-dark');
+        if (activeOpt) activeOpt.classList.add('active');
+      } catch (err) {}
+    }
+
+    // --- HTML CONTROL PANEL SCRIPTS ---
+    function forceShowWebPanel(show) {
+      const panel = document.getElementById('web-control-panel');
+      if (panel) {
+        if (show) {
+          panel.style.setProperty('display', 'flex', 'important');
+        } else {
+          panel.style.display = '';
+        }
+      }
+    }
+
+    function toggleWebPanelCollapse() {
+      const panel = document.getElementById('web-control-panel');
+      const arrow = document.getElementById('web-panel-arrow');
+      if (!panel) return;
+      panel.classList.toggle('collapsed');
+      if (panel.classList.contains('collapsed')) {
+        if (arrow) arrow.style.transform = 'rotate(180deg)';
+      } else {
+        if (arrow) arrow.style.transform = 'rotate(0deg)';
+      }
+    }
+    
+    function switchWebTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+      
+      const activeBtn = document.getElementById('btn-' + tabId);
+      const activeTab = document.getElementById(tabId);
+      if (activeBtn) activeBtn.classList.add('active');
+      if (activeTab) activeTab.classList.add('active');
+    }
+    
+    function webTimelineSliderInput(val) {
+      setMapTimelineProgress(parseFloat(val));
+    }
+    
+    function toggleWebAnimation() {
+      toggleMapAnimation(!isTemporalAnimating);
+    }
+    
+    function switchWebTheme(themeName) {
+      setBaseMapStyle(themeName);
+    }
+    
+    function triggerWebScreenshot() {
+      triggerScreenshot();
+    }
+    
+    let isWebRecording = false;
+    function toggleWebVideoRecording() {
+      const btnText = document.getElementById('rec-btn-text');
+      const btnDot = document.getElementById('rec-dot');
+      const btn = document.getElementById('web-vid-rec-btn');
+      
+      if (isWebRecording) {
+        stopVideoRecording();
+        isWebRecording = false;
+        if (btnText) btnText.innerText = "Enregistrer Vidéo (WebM)";
+        if (btnDot) btnDot.style.display = "none";
+        if (btn) {
+          btn.classList.remove('active');
+          btn.style.backgroundColor = "";
+          btn.style.borderColor = "";
+        }
+      } else {
+        startVideoRecording();
+        isWebRecording = true;
+        if (btnText) btnText.innerText = "🔴 Enregistrement...";
+        if (btnDot) btnDot.style.display = "inline-block";
+        if (btn) {
+          btn.classList.add('active');
+          btn.style.backgroundColor = "rgba(255, 69, 58, 0.15)";
+          btn.style.borderColor = "rgba(255, 69, 58, 0.4)";
+        }
+      }
+    }
+
+    // Wrap initialization to automatically hide on native Android view containers
+    function initMapWithBridgeCheck() {
+      // 1. Android embedded mode detection
+      if (window.AndroidBridge || navigator.userAgent.toLowerCase().includes('android')) {
+        document.documentElement.classList.add('embed-android');
+        document.body.classList.add('embed-android');
+      }
+      
+      // 2. Auto-collapse control panel on narrow screens initially
+      if (window.innerWidth <= 768) {
+        const panel = document.getElementById('web-control-panel');
+        const arrow = document.getElementById('web-panel-arrow');
+        if (panel) panel.classList.add('collapsed');
+        if (arrow) arrow.style.transform = 'rotate(180deg)';
+      }
+      
+      initMap();
+    }
+
+    window.onload = initMapWithBridgeCheck;
+  </script>
+</body>
+</html>

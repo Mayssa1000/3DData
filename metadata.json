@@ -1,0 +1,6 @@
+{
+  "name": "Geospatial 3D Viewer",
+  "description": "A high-performance interactive 3D geospatial visualization app powered by deck.gl, featuring GeoJSON, CSV, and Shapefile loading with an elegant modular glassmorphic dark design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Beautiful Map Coordinate Grid mesh -->
+    <path
+        android:strokeWidth="1"
+        android:strokeColor="#4030B0FF"
+        android:pathData="M 24,70 L 84,70 M 20,50 L 88,50 M 24,30 L 84,30 M 34,20 L 34,88 M 54,20 L 54,88 M 74,20 L 74,88" />
+
+    <!-- 3D Connection Arches / Paths -->
+    <path
+        android:strokeWidth="2.5"
+        android:strokeColor="#FF007AFF"
+        android:pathData="M 34,70 Q 54,25 74,50" />
+    <path
+        android:strokeWidth="2"
+        android:strokeColor="#FF5856D6"
+        android:pathData="M 54,50 Q 64,15 74,30" />
+
+    <!-- Node points represent database data connections -->
+    <path
+        android:fillColor="#FF30B0FF"
+        android:pathData="M 34,70 A 3.5,3.5 0,1,1 33.9,70 Z" />
+    <path
+        android:fillColor="#FFFF9F0A"
+        android:pathData="M 74,50 A 3.5,3.5 0,1,1 73.9,50 Z" />
+    <path
+        android:fillColor="#FFFF3B30"
+        android:pathData="M 74,30 A 3.5,3.5 0,1,1 73.9,30 Z" />
+
+    <!-- 3D Elevated Pin at center coordinate -->
+    <path
+        android:strokeWidth="1.5"
+        android:strokeColor="#FFFFD60A"
+        android:fillColor="#FFE01317"
+        android:pathData="M 54,50 L 54,34 L 59,28 L 54,22 L 49,28 L 54,34 Z" />
+        
+    <!-- Main Glowing Center Node -->
+    <path
+        android:fillColor="#FFFFD60A"
+        android:pathData="M 54,22 A 2.5,2.5 0,1,1 53.9,22 Z" />
+</vector>
